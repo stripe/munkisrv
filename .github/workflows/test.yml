@@ -6,35 +6,17 @@ permissions:
   contents: read
 jobs:
   tests:
-    name: "Go ${{ matrix.go.series }}"
+    name: Unit Tests
     runs-on: "ubuntu-24.04"
-
-    strategy:
-      matrix:
-        go:
-          # Keep minimum version up to date with go.mod
-          - series: "1.24"
-            version: "1.24.2"
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
-    - name: Set up Go ${{ matrix.go.version }}
-      uses: actions/setup-go@v4
+    - name: Set up Go
+      uses: actions/setup-go@v7
       with:
-        go-version: ${{ matrix.go.version }}
-
-    - name: Cache Go modules
-      uses: "actions/cache@v4"
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
-        key: ${{ runner.os }}-go-${{ matrix.go.version }}-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-${{ matrix.go.version }}-
-          ${{ runner.os }}-go-
+        go-version-file: go.mod
 
     - name: Run tests
       run: go test ./...
@@ -43,32 +25,14 @@ jobs:
     name: Integration Test
     runs-on: ubuntu-latest
 
-    strategy:
-      matrix:
-        go:
-          # Keep minimum version up to date with go.mod
-          - series: "1.24"
-            version: "1.24.2"
-    
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Set up Go
-      uses: actions/setup-go@v4
+      uses: actions/setup-go@v7
       with:
-        go-version: ${{ matrix.go.version }}
-
-    - name: Cache Go modules
-      uses: "actions/cache@v4"
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
-        key: ${{ runner.os }}-go-${{ matrix.go.version }}-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ runner.os }}-go-${{ matrix.go.version }}-
-          ${{ runner.os }}-go-
+        go-version-file: go.mod
 
     - name: Build binary
       run: go build -v -o munkisrv ./cmd/munkisrv
@@ -127,9 +91,16 @@ jobs:
       run: |
         curl -f http://localhost:8080/repo/catalogs/all || exit 1
 
+    - name: Test ETag revalidation
+      run: |
+        etag=$(curl -sf -D - -o /dev/null http://localhost:8080/repo/catalogs/all | awk -F': ' 'tolower($1)=="etag" {print $2}' | tr -d '\r')
+        test -n "$etag" || { echo "missing ETag header"; exit 1; }
+        code=$(curl -s -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" http://localhost:8080/repo/catalogs/all)
+        test "$code" = "304" || { echo "expected 304, got $code"; exit 1; }
+
     - name: Stop server
       run: |
         if [ -f server.pid ]; then
           kill $(cat server.pid) || true
         fi
-      if: always() 
+      if: always()

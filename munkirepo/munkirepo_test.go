@@ -1,8 +1,53 @@
 package munkirepo
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
 	"testing"
+	"testing/fstest"
 )
+
+func TestETags(t *testing.T) {
+	fsys := fstest.MapFS{
+		"catalogs/all":         {Data: []byte("catalog")},
+		"manifests/site":       {Data: []byte("manifest")},
+		"icons/_icon_hashes":   {Data: []byte("hashes")},
+		"client_resources/dir": {Mode: fs.ModeDir | 0o755},
+	}
+
+	etags, err := ETags(fsys)
+	if err != nil {
+		t.Fatalf("ETags: %v", err)
+	}
+
+	sum := sha256.Sum256([]byte("catalog"))
+	want := `"` + hex.EncodeToString(sum[:]) + `"`
+	if got := etags["catalogs/all"]; got != want {
+		t.Errorf("etag for catalogs/all = %s, want %s", got, want)
+	}
+	if _, ok := etags["icons/_icon_hashes"]; !ok {
+		t.Error("expected etag for underscore-prefixed file")
+	}
+	if _, ok := etags["client_resources/dir"]; ok {
+		t.Error("directories should not get an etag")
+	}
+	if len(etags) != 3 {
+		t.Errorf("got %d etags, want 3: %v", len(etags), etags)
+	}
+}
+
+func TestETagsEmbeddedRepo(t *testing.T) {
+	etags, err := ETags(Repo)
+	if err != nil {
+		t.Fatalf("ETags: %v", err)
+	}
+	for _, p := range []string{"catalogs/all", "manifests/site_default", "icons/_icon_hashes.plist"} {
+		if _, ok := etags[p]; !ok {
+			t.Errorf("missing etag for %s", p)
+		}
+	}
+}
 
 func TestRepoEmbedded(t *testing.T) {
 	// Test that the embedded filesystem is accessible

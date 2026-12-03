@@ -6,7 +6,7 @@
 
 `munkisrv` is a lightweight HTTP server designed to serve Munki repositories. It provides:
 
-- Static file serving for Munki repository catalogs, manifests, and icons
+- Static file serving for Munki repository catalogs, manifests, and icons, with ETag support so clients skip unchanged files
 - AWS CloudFront signed URL generation for secure package downloads
 - Health check endpoint for monitoring
 - Graceful shutdown handling
@@ -24,7 +24,7 @@
 The server provides three main endpoints:
 
 - `GET /healthz` - Health check endpoint
-- `GET /repo/*` - Serves static Munki repository files
+- `GET /repo/*` - Serves static Munki repository files, with ETags so unchanged files return `304 Not Modified`
 - `GET /repo/pkgs/*` - Redirects to signed CloudFront URLs for package downloads
 
 ## Configuration
@@ -35,7 +35,7 @@ Create a `config.yaml` file with the following structure:
 # Server configurations
 server:
   host: "localhost"
-  port: ":3000"
+  port: "3000"
 
 # CloudFront configurations
 cloudfront:
@@ -74,7 +74,7 @@ Run the server with a configuration file:
 ./munkisrv -c path/to/config.yaml
 ```
 
-The server will start on the configured port (default: `:3000`) and serve:
+The server will start on the configured port (default: `3000`) and serve:
 
 - Static repository files at `/repo/*`
 - Package downloads via signed CloudFront URLs at `/repo/pkgs/*`
