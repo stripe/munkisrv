@@ -2,6 +2,8 @@ module github.com/stripe/munkisrv
 
 go 1.26.0
 
+toolchain go1.26.11
+
 require (
 	github.com/aws/aws-sdk-go-v2/feature/cloudfront/sign v1.12.15
 	github.com/go-chi/chi/v5 v5.5.0
