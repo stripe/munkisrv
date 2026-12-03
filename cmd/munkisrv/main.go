@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -48,12 +50,18 @@ func main() {
 	}
 	signer := sign.NewURLSigner(cfg.Cloudfront.KeyID, signerKey)
 
+	// Precompute ETags so Munki clients can skip unchanged catalogs, manifests and icons
+	etags, err := munkirepo.ETags(munkirepo.Repo)
+	if err != nil {
+		log.Fatalf("Failed to compute repo ETags, err: %s\n", err)
+	}
+
 	// Setup http server
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Get("/healthz", healthz(munkirepo.Repo))
 	r.Head("/healthz", healthz(munkirepo.Repo))
-	r.Get("/repo/*", munkiRepoFunc)
+	r.Get("/repo/*", munkiRepoFunc(munkirepo.Repo, etags))
 	r.Get("/repo/pkgs/*", munkiPkgFunc(cfg.Cloudfront.URL, signer))
 	r.Head("/repo/pkgs/*", munkiPkgFunc(cfg.Cloudfront.URL, signer))
 
@@ -89,20 +97,29 @@ func main() {
 	log.Println("Server shutdown complete.")
 }
 
-func munkiRepoFunc(w http.ResponseWriter, r *http.Request) {
-	fs := http.StripPrefix("/repo/", http.FileServerFS(munkirepo.Repo))
-	// Don't list directory contents
-	if strings.HasSuffix(r.URL.Path, "/") {
-		http.NotFound(w, r)
-		return
+func munkiRepoFunc(repo fs.FS, etags map[string]string) http.HandlerFunc {
+	fileServer := http.StripPrefix("/repo/", http.FileServerFS(repo))
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Don't list directory contents
+		if strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		// With an ETag set, the file server answers a matching If-None-Match with 304
+		if etag, ok := etags[strings.TrimPrefix(path.Clean(r.URL.Path), "/repo/")]; ok {
+			w.Header().Set("ETag", etag)
+		}
+		fileServer.ServeHTTP(w, r)
 	}
-	fs.ServeHTTP(w, r)
 }
 
 func munkiPkgFunc(cloudFrontURL string, signer *sign.URLSigner) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pkgPath := chi.URLParam(r, "*")
-		if pkgPath == "" || strings.Contains(pkgPath, "..") {
+		// Use the decoded r.URL.Path rather than chi.URLParam. chi routes on the raw
+		// path when it has escapes Go would write differently (such as %2B), so the
+		// param can still be percent-encoded and would be encoded again below.
+		pkgPath, ok := strings.CutPrefix(r.URL.Path, "/repo/pkgs/")
+		if !ok || pkgPath == "" || slices.Contains(strings.Split(pkgPath, "/"), "..") {
 			http.Error(w, "invalid path", http.StatusBadRequest)
 			return
 		}

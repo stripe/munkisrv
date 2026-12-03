@@ -22,7 +22,8 @@ public_key.pem
 *.out
 
 # Built binary
-munkisrv
+/munkisrv
+/cmd/munkisrv/munkisrv
 
 # Dependency directories (remove the comment below to include it)
 # vendor/
